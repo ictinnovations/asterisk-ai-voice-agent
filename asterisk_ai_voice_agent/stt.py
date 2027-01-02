@@ -1,5 +1,5 @@
 """
-STT: OpenAI Whisper + ElevenLabs Scribe + 60db.
+STT: OpenAI Whisper + OpenAI realtime + ElevenLabs Scribe + 60db.
 
 Receives 8 kHz slin frames from AudioSocket, runs WebRTC VAD to detect
 end-of-utterance, then POSTs the buffered audio to the transcription API.
@@ -13,9 +13,16 @@ Providers (persona.stt_provider):
                       for the rest of the call.
   sixtydb / 60db     - 60db POST /stt with a workspace API key; same optional
                       Whisper fallback and per-call auth failure handling.
+  openai_realtime   - OpenAI realtime transcription (gpt-4o-transcribe) over a
+                      WebSocket (stt_realtime.py), with the OpenAI key. Audio
+                      streams while the caller talks and our VAD commits at end
+                      of speech, so only the commit round trip is left. Whisper
+                      transcribes the same buffered audio if the session is
+                      down, refuses us, or is slow.
 
 Design notes
-- There is no true streaming STT here; we VAD-gate instead.
+- The buffered providers are not streaming; we VAD-gate instead. The realtime
+  provider streams, but the same VAD decides where an utterance ends.
 - VAD frames are 20 ms (320 bytes) - matches the AudioSocket frame size.
 - An utterance "ends" after MIN_SILENCE_MS of silence following speech.
 - A LOOKBACK_MS ring buffer of pre-onset frames is prepended to each utterance
@@ -32,12 +39,15 @@ import io
 import json
 import logging
 import re
+import time
 import wave
 from collections import deque
 from typing import AsyncIterator, Deque, List, Optional
 
 import webrtcvad
 from openai import AsyncOpenAI
+
+from .stt_realtime import OpenAIRealtime, RealtimeError, RealtimeSession
 
 log = logging.getLogger("ai.stt")
 
@@ -85,6 +95,9 @@ HALLUCINATION_PHRASES = (
 # longer than this is itself treated as silence. Nominal cadence is one frame
 # per 20 ms; 120 ms = 5+ consecutive missing frames.
 FRAME_GAP_MS = 120
+# Realtime STT: how long a commit may take before the buffered audio goes to
+# whisper instead. Measured commits take a few hundred ms; this is the failure case.
+RT_COMMIT_TIMEOUT_SEC = 2.0
 
 
 class StreamingSTT:
@@ -121,6 +134,10 @@ class StreamingSTT:
         # gap detection in feed() and _gap_watchdog().
         self._last_frame_t: Optional[float] = None
         self._gap_task: Optional[asyncio.Task] = None
+        # Realtime STT state (per call)
+        self._rt: Optional[RealtimeSession] = None
+        self._rt_utt = False          # the open utterance is being streamed
+        self._rt_tasks: set = set()   # commits waiting for their transcript
 
     @property
     def voice_active(self) -> bool:
@@ -162,6 +179,20 @@ class StreamingSTT:
                 self._eleven = True
             else:
                 log.warning("stt provider=elevenlabs but api_key missing; using whisper")
+        elif self.provider == "openai_realtime":
+            # Same OpenAI key as Whisper; without one the check below refuses the call.
+            if self.api_key:
+                self._rt = OpenAIRealtime(self.api_key, self.language, self.model)
+                try:
+                    await self._rt.connect()
+                except RealtimeError as e:
+                    if e.auth:
+                        log.error("realtime STT refused the key (%s); whisper for this call", e)
+                        self._rt = None
+                    else:
+                        # Keep the session object: the next utterance retries.
+                        log.warning("realtime STT unavailable at call start (%s); "
+                                    "whisper until it connects", e)
         elif self.provider not in ("whisper", "openai"):
             log.warning("stt provider=%s not implemented; using openai/whisper", self.provider)
         if not self.api_key:
@@ -174,8 +205,9 @@ class StreamingSTT:
             self._client = AsyncOpenAI(api_key=self.api_key)
         self._gap_task = asyncio.create_task(self._gap_watchdog())
         log.info("STT ready: provider=%s model=%s language=%s",
-                 "sixtydb" if self._sixtydb else "elevenlabs" if self._eleven else "whisper",
-                 self.model, self.language)
+                 "sixtydb" if self._sixtydb else "elevenlabs" if self._eleven
+                 else self._rt.name if self._rt is not None else "whisper",
+                 self._rt.model if self._rt is not None else self.model, self.language)
 
     async def feed(self, samples: bytes) -> None:
         """Called for every 20 ms inbound audio frame. Drives VAD state."""
@@ -206,17 +238,21 @@ class StreamingSTT:
 
         if is_voice:
             if not self._utterance_started:
-                self._buf.extend(b"".join(self._lookback))
+                head = b"".join(self._lookback)
+                self._buf.extend(head)
                 self._lookback.clear()
+                await self._rt_open(head)
             self._utterance_started = True
             self._voice_ms += 20
             self._voice_run += 1
             self._silence_ms = 0
             self._buf.extend(samples)
+            await self._rt_send(samples)
         elif self._utterance_started:
             self._voice_run = 0
             self._silence_ms += 20
             self._buf.extend(samples)   # keep trailing silence for a natural cutoff
+            await self._rt_send(samples)
             if self._voice_ms >= MIN_VOICE_MS and self._silence_ms >= self.min_silence_ms:
                 await self._flush()
         else:
@@ -361,10 +397,61 @@ class StreamingSTT:
             return ""
         return text
 
+    # ---- realtime STT ------------------------------------------------------
+    async def _rt_open(self, head: bytes) -> None:
+        """An utterance opened: stream it, starting with the lookback frames."""
+        self._rt_utt = False
+        if self._rt is None or self._rt.auth_failed:
+            return
+        self._rt.ensure_connected()
+        self._rt_utt = True
+        await self._rt.send(head)
+
+    async def _rt_send(self, frame: bytes) -> None:
+        if self._rt_utt and self._rt is not None:
+            await self._rt.send(frame)
+
+    async def _rt_commit(self):
+        """Commit the streamed utterance; None if it must go to whisper instead."""
+        streamed, self._rt_utt = self._rt_utt, False
+        if not streamed or self._rt is None:
+            return None
+        return await self._rt.commit()
+
+    async def _rt_finish(self, fut, pcm: bytes, voice_ms: int) -> None:
+        """Wait for a committed transcript off the audio path, falling back to
+        whisper on the buffered audio if the session fails or is slow."""
+        text = None
+        try:
+            text = await asyncio.wait_for(fut, RT_COMMIT_TIMEOUT_SEC)
+            log.info("realtime STT: transcript %.0f ms after commit",
+                     (time.monotonic() - fut.sent_at) * 1000)
+        except asyncio.TimeoutError:
+            log.warning("realtime STT: no transcript %.1f s after commit; whisper for this "
+                        "utterance, new session for the next", RT_COMMIT_TIMEOUT_SEC)
+            self._rt.discard()
+        except RealtimeError as e:
+            log.warning("realtime STT failed (%s); whisper for this utterance", e)
+        if text is None:
+            text = await self._transcribe(pcm, voice_ms)
+        elif text and not self._plausible(text, voice_ms):
+            log.info("STT dropped implausible transcript (%d ms voice): %r", voice_ms, text)
+            text = ""
+        if text:
+            await self._out_queue.put({"text": text, "is_final": True, "confidence": None})
+
     async def _flush(self) -> None:
         if not self._buf:
             return
+        fut = await self._rt_commit()
         pcm, voice_ms = self._take_buffer()
+        if fut is not None:
+            # Not awaited here: feed() is on the caller-audio path, and barge-in
+            # needs the next frames read while the transcript is on its way.
+            task = asyncio.create_task(self._rt_finish(fut, pcm, voice_ms))
+            self._rt_tasks.add(task)
+            task.add_done_callback(self._rt_tasks.discard)
+            return
         text = await self._transcribe(pcm, voice_ms)
         if text:
             await self._out_queue.put({"text": text, "is_final": True, "confidence": None})
@@ -374,9 +461,17 @@ class StreamingSTT:
         the call ended (VAD never saw its trailing silence). Returns the text
         instead of queueing it - the consumer task is being torn down."""
         if not self._buf or self._voice_ms < MIN_VOICE_MS:
+            self._rt_utt = False
             self._take_buffer()
             return ""
+        fut = await self._rt_commit()
         pcm, voice_ms = self._take_buffer()
+        if fut is not None:
+            try:
+                text = await asyncio.wait_for(fut, RT_COMMIT_TIMEOUT_SEC)
+                return text if text and self._plausible(text, voice_ms) else ""
+            except (asyncio.TimeoutError, RealtimeError):
+                pass
         return await self._transcribe(pcm, voice_ms)
 
     async def _gap_watchdog(self):
@@ -416,6 +511,11 @@ class StreamingSTT:
     async def close(self) -> None:
         if self._gap_task:
             self._gap_task.cancel()
+        if self._rt_tasks:
+            # Let transcripts already on their way land before the sentinel.
+            await asyncio.wait(set(self._rt_tasks), timeout=RT_COMMIT_TIMEOUT_SEC + 1)
+        if self._rt is not None:
+            await self._rt.close()
         await self._out_queue.put(None)
         if self._client:
             await self._client.close()
