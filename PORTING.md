@@ -24,7 +24,9 @@ StreamingSTT(provider, model, language, api_key=None,
 Not a true streaming API. It VAD-gates with `webrtcvad`, buffers an utterance,
 and transcribes on end-of-speech (silence or a wall-clock frame gap, so far-end
 DTX doesn't strand the last utterance). Whisper hallucinations on near-silence
-are filtered. Included providers: OpenAI Whisper, ElevenLabs Scribe and 60db.
+are filtered. Included providers: OpenAI Whisper, ElevenLabs Scribe and 60db, plus
+ElevenLabs Scribe v2 Realtime (`stt_realtime.py`), which streams each utterance
+while it is spoken and commits at end of speech.
 60db uses the same buffered WAV upload and returns final transcripts, not live
 partial results. Configure `providers.sixtydb.api_key` and select
 `stt_provider: sixtydb` on the persona.

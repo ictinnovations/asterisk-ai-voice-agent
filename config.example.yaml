@@ -30,7 +30,7 @@ providers:
   openai:
     api_key: ""          # Whisper STT (the default)
   elevenlabs:
-    api_key: ""          # optional: Scribe STT and/or cloud TTS (Piper is the local default)
+    api_key: ""          # optional: Scribe STT (batch or realtime) and/or cloud TTS (Piper is the local default)
   sixtydb:
     api_key: ""          # optional: 60db final transcription
   piper:
