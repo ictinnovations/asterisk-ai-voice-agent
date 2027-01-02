@@ -20,5 +20,5 @@ ENV AI_AGENT_CONFIG=/app/config.yaml \
     AI_AGENT_PERSONAS=/app/personas.yaml \
     AI_AGENT_LOG=INFO
 
-EXPOSE 9091 9092
+EXPOSE 9091 9092 9094
 CMD ["asterisk-ai-voice-agent"]

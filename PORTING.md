@@ -1,7 +1,7 @@
 # Architecture & extension notes
 
 The sidecar ships complete and runnable: `agent.py` (orchestrator),
-`audiosocket.py` (wire codec), `stt.py`, `llm.py`, `tts.py`, and `tools.py`.
+`audiosocket.py` (wire codec), `transport.py` and `freeswitch.py` (media transports), `stt.py`, `llm.py`, `tts.py`, and `tools.py`.
 This doc explains the seams so you can swap providers or add tools.
 
 ## Module contracts

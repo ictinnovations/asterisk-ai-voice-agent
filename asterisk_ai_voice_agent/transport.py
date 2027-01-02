@@ -62,6 +62,15 @@ class Transport:
         """Return the call UUID, or "" to reject the connection."""
         raise NotImplementedError
 
+    def call_context(self) -> dict:
+        """Call context the media server vouches for, or {} to require /register.
+
+        AudioSocket and chan_websocket carry only an id, so those calls must be
+        pre-registered. A transport that can ask the switch about the call
+        (FreeSWITCH, over the event socket) returns the persona from there.
+        """
+        return {}
+
     async def read_audio(self) -> Optional[bytes]:
         """Next inbound PCM chunk. b"" to skip, None when the call is over."""
         raise NotImplementedError

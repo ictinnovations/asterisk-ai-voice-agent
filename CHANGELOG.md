@@ -3,6 +3,27 @@
 Notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- FreeSWITCH transport (`asterisk_ai_voice_agent/freeswitch.py`). Caller audio
+  arrives over mod_audio_stream's WebSocket; each agent turn plays as one
+  `uuid_broadcast` of a per-turn named pipe with a `.L16` name, driven over the
+  event socket. Queued broadcasts were measured on FreeSWITCH 1.10.12 to leave
+  100 ms of silence at every file boundary (worst 120 ms); the single pipe
+  playback has none, starts ~0.14 s after the broadcast and is cut within
+  ~50 ms by `uuid_break all`. Finish time runs from PLAYBACK_START and excludes
+  the two flush frames; writes are non-blocking, a synthesis stall is filled
+  with silence so FreeSWITCH never reads an empty pipe, and hangup or
+  PLAYBACK_STOP ends the turn. Enabled with `listen.freeswitch_port` and a
+  `freeswitch:` section; dialplan and Lua example in `freeswitch/`.
+- `Transport.call_context()`. A transport that can ask the media server about
+  the call supplies the persona itself; FreeSWITCH reads `ai_persona` and the
+  caller ID from the channel, so those calls need no `/register`. AudioSocket
+  and chan_websocket are unchanged and still require it.
+- `tests/test_freeswitch_transport.py`, against a fake FreeSWITCH that reads
+  the pipe in real time.
+
 ## [0.1.6] - 2026-09-05
 
 ### Fixed

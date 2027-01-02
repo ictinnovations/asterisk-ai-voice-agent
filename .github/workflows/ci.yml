@@ -33,7 +33,7 @@ jobs:
       # module that is referenced but missing from the tree. This can.
       - name: Import every module
         run: |
-          python -c "from asterisk_ai_voice_agent import audiosocket, tools, stt, llm, tts, agent; print('imports ok')"
+          python -c "from asterisk_ai_voice_agent import audiosocket, tools, stt, llm, tts, agent, freeswitch; print('imports ok')"
       - name: Behaviour - unregistered UUIDs are rejected
         run: python tests/test_allowlist.py
       - name: Behaviour - accepted AudioSocket connections have Nagle off
@@ -42,6 +42,8 @@ jobs:
         run: python tests/test_lookback.py
       - name: Behaviour - chan_websocket identity, pacing and barge-in
         run: python tests/test_websocket_transport.py
+      - name: Behaviour - FreeSWITCH identity, pipe playback, barge-in and non-blocking writes
+        run: python tests/test_freeswitch_transport.py
       - name: Behaviour - 60db STT multipart, fallback and call wiring
         run: python tests/test_sixtydb_stt.py
       - name: Behaviour - TTS streams, and barge-in reaches synthesis

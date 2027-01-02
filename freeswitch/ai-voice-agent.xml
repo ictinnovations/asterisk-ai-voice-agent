@@ -1,0 +1,31 @@
+<!--
+  asterisk-ai-voice-agent - FreeSWITCH dialplan example.
+
+  Dial ai-<persona> (for example ai-demo) to talk to that persona.
+
+  Install:
+    cp freeswitch/ai-voice-agent.xml /etc/freeswitch/dialplan/default/
+    cp freeswitch/ai_voice_agent.lua /usr/share/freeswitch/scripts/
+    fs_cli -x reloadxml
+
+  Test from fs_cli, ringing your own phone first:
+    originate user/1000 ai-demo XML default
+
+  To send real traffic, set ai_persona and run the same three actions from any
+  extension, DID or IVR option.
+
+  Derived from ICTContact (https://www.ictcontact.com).
+  ICT Innovations (https://www.ictinnovations.com) - ICT Vision (https://ict.vision)
+-->
+<include>
+  <extension name="ai-voice-agent">
+    <condition field="destination_number" expression="^ai-([A-Za-z0-9_]+)$">
+      <!-- The agent reads this from the channel over the event socket. -->
+      <action application="set" data="ai_persona=$1"/>
+      <action application="lua" data="ai_voice_agent.lua"/>
+      <!-- The agent plays its replies onto the parked call, and hangs it up
+           when the conversation ends unless a tool has transferred it. -->
+      <action application="park"/>
+    </condition>
+  </extension>
+</include>

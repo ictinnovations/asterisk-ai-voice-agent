@@ -10,6 +10,19 @@ listen:
                          # and the dial string must carry the call id:
                          #   Dial(WebSocket/conn1/c(slin),v(uuid=${CALLUUID}))
                          # Leave commented out to run AudioSocket only.
+  # freeswitch_port: 9094 # optional: FreeSWITCH. mod_audio_stream connects here
+                         # and replies play over the event socket; see
+                         # freeswitch/README.md and the freeswitch: section below.
+
+# Only read when listen.freeswitch_port is set.
+freeswitch:
+  esl_host: 127.0.0.1    # FreeSWITCH event socket (event_socket.conf.xml)
+  esl_port: 8021
+  esl_password: ClueCon  # change it in FreeSWITCH too; the default is well known
+  # Where reply pipes are made. FreeSWITCH opens them by path, so it must be on
+  # the FreeSWITCH host: local tmpfs, or a bind mount / tmpfs volume shared
+  # between containers. Not NFS, which does not carry named pipes.
+  pipe_dir: /dev/shm/ai-voice-agent
 
 providers:
   anthropic:

@@ -63,6 +63,10 @@ same = n,Dial(WebSocket/conn1/c(slin),v(uuid=${CALLUUID}))
 
 The id arrives with the HTTP handshake, i.e. *before* any media, so an unregistered call is refused before a pipeline is ever built. Channel variables also reach the sidecar in `MEDIA_START`, but note that `Set(__FOO=x)` arrives under the literal key `__FOO`, prefix included; `Set(_FOO=x)` arrives as `FOO`.
 
+### FreeSWITCH (optional)
+
+The agent also runs on FreeSWITCH 1.10. Caller audio comes in through [mod_audio_stream](https://github.com/amigniter/mod_audio_stream) (public edition, AGPL-3.0, built from its source), and replies go back over the event socket as one playback per turn. Set `listen.freeswitch_port` and the `freeswitch:` section in `config.yaml`, then install the dialplan example. [freeswitch/README.md](./freeswitch/README.md) covers setup, containers, and why replies go through a pipe rather than a queue of files.
+
 > **A word on pacing.** `app_audiosocket` shoves each AUDIO frame at the channel the moment it arrives. So if you synthesize a sentence and write it all at once, you overrun the far end's jitter buffer and the caller hears only the tail of every phrase, which is baffling until you figure out why. The sidecar meters outbound audio to the 20 ms frame clock and re-clamps the deadline every frame, so a slow TTS response can't make it burst to catch up. We learned this one the hard way in production; if you roll your own, steal this bit.
 
 ## Quick start (Docker)

@@ -26,6 +26,7 @@ Author: Tahir Almas. MIT licensed.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -39,6 +40,7 @@ import yaml
 import httpx
 from websockets.asyncio.server import serve
 
+from .freeswitch import FreeSwitchTransport
 from .transport import AudioSocketTransport, Transport, WebSocketTransport
 from .stt import StreamingSTT
 from .llm import LLM
@@ -352,7 +354,7 @@ class Call:
         self.uuid = await self.transport.handshake()
         if not self.uuid:
             return
-        ctx = self.registry.take(self.uuid)
+        ctx = self.registry.take(self.uuid) or self.transport.call_context()
         if not ctx:
             # The dialplan pre-registers every UUID before it dials AudioSocket, so an
             # unknown one is a stale retry or an unauthorized connection, not a new call.
@@ -602,23 +604,49 @@ async def main() -> None:
             except Exception:
                 log.exception("websocket call handler crashed")
 
+    # --- FreeSWITCH (optional; mod_audio_stream connects out to us) --------
+    fs_cfg = cfg.get("freeswitch") or {}
+
+    async def on_fs_call(ws):
+        transport = FreeSwitchTransport(
+            ws,
+            esl_host=fs_cfg.get("esl_host", "127.0.0.1"),
+            esl_port=int(fs_cfg.get("esl_port", 8021)),
+            esl_password=str(fs_cfg.get("esl_password", "ClueCon")),
+            pipe_dir=fs_cfg.get("pipe_dir", "/dev/shm/ai-voice-agent"),
+        )
+        async with sem:
+            try:
+                await Call(transport, cfg, personas, registry).run()
+            except Exception:
+                log.exception("freeswitch call handler crashed")
+            finally:
+                # Also covers connections refused before a Call pipeline exists.
+                await transport.close()
+
     reg_srv = await asyncio.start_server(http_register, host, int(listen.get("register_port", 9091)))
     as_srv = await asyncio.start_server(on_call, host, int(listen.get("audiosocket_port", 9092)))
     log.info("ai-voice-agent up: AudioSocket %s:%s, register %s:%s, personas=%s",
              host, listen.get("audiosocket_port", 9092),
              host, listen.get("register_port", 9091), list(personas))
 
-    ws_port = listen.get("websocket_port")
-    if not ws_port:
-        async with reg_srv, as_srv:
-            await asyncio.gather(reg_srv.serve_forever(), as_srv.serve_forever())
-        return
-
-    async with reg_srv, as_srv, await serve(on_ws_call, host, int(ws_port),
-                                            subprotocols=["media"]) as ws_srv:
-        log.info("chan_websocket listening on %s:%s", host, ws_port)
-        await asyncio.gather(reg_srv.serve_forever(), as_srv.serve_forever(),
-                             ws_srv.wait_closed())
+    waits = [reg_srv.serve_forever(), as_srv.serve_forever()]
+    async with contextlib.AsyncExitStack() as stack:
+        await stack.enter_async_context(reg_srv)
+        await stack.enter_async_context(as_srv)
+        ws_port = listen.get("websocket_port")
+        if ws_port:
+            ws_srv = await stack.enter_async_context(
+                await serve(on_ws_call, host, int(ws_port), subprotocols=["media"]))
+            waits.append(ws_srv.wait_closed())
+            log.info("chan_websocket listening on %s:%s", host, ws_port)
+        fs_port = listen.get("freeswitch_port")
+        if fs_port:
+            fs_srv = await stack.enter_async_context(await serve(on_fs_call, host, int(fs_port)))
+            waits.append(fs_srv.wait_closed())
+            log.info("FreeSWITCH mod_audio_stream listening on %s:%s (event socket %s:%s)",
+                     host, fs_port, fs_cfg.get("esl_host", "127.0.0.1"), fs_cfg.get("esl_port", 8021))
+        await asyncio.gather(*waits)
 
 
 def cli() -> None:
