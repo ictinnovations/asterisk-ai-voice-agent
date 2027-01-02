@@ -55,14 +55,17 @@ def _to_anthropic_tools(specs: Dict[str, dict], enabled: List[str]) -> List[dict
 
 
 class LLM:
-    def __init__(self, provider: str, model: str, temperature: float,
+    def __init__(self, provider: str, model: str, temperature: Optional[float],
                  system_prompt: str,
                  tool_specs: Optional[Dict[str, dict]] = None,
                  tools_enabled: Optional[List[str]] = None,
                  api_key: Optional[str] = None):
         self.provider      = provider
         self.model         = model or "claude-opus-5-5"
-        self.temperature   = float(temperature) if temperature is not None else 0.4
+        # Kept in the signature so existing callers and personas keep working,
+        # but not sent: anthropic 1.0.0 removed the temperature argument,
+        # and the API refuses it for claude-opus-5-5 ("deprecated for this model").
+        self.temperature   = temperature
         self.system_prompt = system_prompt or ""
         self.tool_specs    = tool_specs or {}
         self.tools_enabled = tools_enabled or []
@@ -77,8 +80,11 @@ class LLM:
         if not self.api_key:
             raise RuntimeError("Anthropic API key not configured (providers.anthropic.api_key)")
         self._client = AsyncAnthropic(api_key=self.api_key)
-        log.info("LLM ready: model=%s temp=%s tools=%d",
-                 self.model, self.temperature, len(self._anth_tools))
+        if self.temperature is not None:
+            log.info("llm_temperature is ignored: the current Anthropic SDK has no "
+                     "temperature setting")
+        log.info("LLM ready: model=%s tools=%d",
+                 self.model, len(self._anth_tools))
 
     async def add_user(self, text: str) -> None:
         text = (text or "").strip()
@@ -142,7 +148,6 @@ class LLM:
         kwargs = dict(
             model=self.model,
             max_tokens=DEFAULT_MAX_TOKENS,
-            temperature=self.temperature,
             system=self.system_prompt,
             messages=self.history,
         )

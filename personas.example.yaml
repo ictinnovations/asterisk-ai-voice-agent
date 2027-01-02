@@ -10,7 +10,6 @@ demo:
     Never invent facts. If you cannot help, offer to transfer to a human.
   llm_provider: anthropic
   llm_model: claude-opus-5-5
-  llm_temperature: 0.4
   stt_provider: openai            # openai | elevenlabs | sixtydb (or 60db)
   stt_model: whisper-1            # ignored by sixtydb (service selects its model)
   stt_language: en
@@ -29,7 +28,6 @@ support:
     (tool: transfer, target "queue:support") if the caller asks or is stuck.
   llm_provider: anthropic
   llm_model: claude-opus-5-5
-  llm_temperature: 0.3
   stt_provider: openai
   stt_language: en
   tts_provider: piper

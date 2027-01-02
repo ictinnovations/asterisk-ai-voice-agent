@@ -54,6 +54,8 @@ jobs:
         run: python tests/test_sentence_split.py
       - name: Behaviour - a barge-in leaves valid history and runs no stale tools
         run: python tests/test_interrupted_turn.py
+      - name: Behaviour - LLM requests and streams go through the installed Anthropic SDK
+        run: python tests/test_llm_sdk.py
 
   package:
     runs-on: ubuntu-latest
