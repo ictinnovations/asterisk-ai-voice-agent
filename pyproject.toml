@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "asterisk-ai-voice-agent"
 version = "0.1.6"
-description = "Self-hosted AI voice agent for Asterisk. Streaming speech-to-text to LLM to text-to-speech over AudioSocket, with barge-in and correct 20 ms frame pacing."
+description = "Self-hosted AI voice agent for Asterisk and FreeSWITCH. Streaming speech-to-text to LLM to text-to-speech over AudioSocket, chan_websocket or mod_audio_stream, with barge-in and correct 20 ms frame pacing."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -14,7 +14,9 @@ authors = [{ name = "Tahir Almas", email = "tahir@ictinnovations.com" }]
 maintainers = [{ name = "ICT Innovations", email = "tahir@ictinnovations.com" }]
 keywords = [
     "asterisk",
+    "freeswitch",
     "audiosocket",
+    "mod-audio-stream",
     "voice-agent",
     "ai-voice-agent",
     "conversational-ai",

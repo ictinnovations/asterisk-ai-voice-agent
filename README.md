@@ -6,7 +6,7 @@
 
 **Developed by [ICT Innovations](https://ictinnovations.com/?utm_source=github&utm_medium=referral&utm_campaign=oss&utm_content=asterisk-ai-voice-agent)** · [All our open source projects](https://ictinnovations.com/projects/?utm_source=github&utm_medium=referral&utm_campaign=oss&utm_content=asterisk-ai-voice-agent)
 
-Put an AI agent on the phone. Asterisk bridges a live call to this sidecar over [AudioSocket](https://docs.asterisk.org/Configuration/Channel-Drivers/AudioSocket/), and the sidecar runs a streaming speech-to-text → LLM → text-to-speech loop, so the caller has an actual back-and-forth conversation, interruptions and all. It's self-hosted: your PBX, your API keys, your prompts, no per-minute SaaS in the middle.
+Put an AI agent on the phone, on Asterisk or FreeSWITCH. Asterisk bridges a live call to this sidecar over [AudioSocket](https://docs.asterisk.org/Configuration/Channel-Drivers/AudioSocket/) (or `chan_websocket`), FreeSWITCH streams it through [mod_audio_stream](https://github.com/amigniter/mod_audio_stream), and the sidecar runs a streaming speech-to-text → LLM → text-to-speech loop, so the caller has an actual back-and-forth conversation, interruptions and all. It's self-hosted: your PBX, your API keys, your prompts, no per-minute SaaS in the middle.
 
 ```
   ┌────────┐   RTP    ┌──────────┐  AudioSocket (TCP)  ┌───────────────────────┐
@@ -17,8 +17,11 @@ Put an AI agent on the phone. Asterisk bridges a live call to this sidecar over 
                                                   Whisper/Scribe · Claude · Piper/ElevenLabs
 ```
 
+On FreeSWITCH the caller's audio comes in over mod_audio_stream and the replies go back over the event socket. Same loop, same personas, same tools.
+
 ## What you get
 
+- **Asterisk or FreeSWITCH.** AudioSocket or `chan_websocket` on Asterisk, mod_audio_stream plus the event socket on FreeSWITCH 1.10. One sidecar can serve both at once.
 - **Speech in** via OpenAI Whisper, ElevenLabs Scribe, or 60db, with WebRTC VAD deciding when you've stopped talking.
 - **The brain** is Anthropic Claude, streamed token-by-token so the agent starts replying before the whole answer is ready. Swapping in another LLM means implementing one small module interface, documented in [PORTING.md](./PORTING.md).
 - **Speech out** via [Piper](https://github.com/rhasspy/piper), which runs locally and costs nothing, or ElevenLabs if you want their voices. Either way it's resampled to the 8 kHz slin that Asterisk expects.
@@ -66,6 +69,8 @@ The id arrives with the HTTP handshake, i.e. *before* any media, so an unregiste
 ### FreeSWITCH (optional)
 
 The agent also runs on FreeSWITCH 1.10. Caller audio comes in through [mod_audio_stream](https://github.com/amigniter/mod_audio_stream) (public edition, AGPL-3.0, built from its source), and replies go back over the event socket as one playback per turn. Set `listen.freeswitch_port` and the `freeswitch:` section in `config.yaml`, then install the dialplan example. [freeswitch/README.md](./freeswitch/README.md) covers setup, containers, and why replies go through a pipe rather than a queue of files.
+
+Measured on FreeSWITCH 1.10.12 over a real loopback call: each reply starts about 0.1 s after it's sent, with no gaps between sentences, and barge-in cuts playback 17 ms after the interrupt. On FreeSWITCH the switch vouches for the call, so there's no `/register` step: the persona comes from the channel's `ai_persona` variable.
 
 > **A word on pacing.** `app_audiosocket` shoves each AUDIO frame at the channel the moment it arrives. So if you synthesize a sentence and write it all at once, you overrun the far end's jitter buffer and the caller hears only the tail of every phrase, which is baffling until you figure out why. The sidecar meters outbound audio to the 20 ms frame clock and re-clamps the deadline every frame, so a slow TTS response can't make it burst to catch up. We learned this one the hard way in production; if you roll your own, steal this bit.
 
@@ -159,7 +164,7 @@ demo:
 
 ## Requirements
 
-- **Asterisk 18+** built with `app_audiosocket` / `res_audiosocket`.
+- **Asterisk 18+** built with `app_audiosocket` / `res_audiosocket`, **or FreeSWITCH 1.10** with mod_audio_stream (public edition) and the event socket enabled.
 - **Python 3.10 or 3.11** for now (or just Docker, which ships 3.11). The package depends on `piper-tts==1.2.0` for local TTS, and its `piper-phonemize` dependency has no wheels for Python 3.12 or later, so `pip install` fails there, even if your personas only use ElevenLabs. This goes away when the Piper pin moves.
 - API keys for your chosen providers. Piper TTS is fully local (no key, no cloud).
 
