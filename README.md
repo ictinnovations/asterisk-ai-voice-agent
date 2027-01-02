@@ -160,7 +160,7 @@ demo:
 ## Requirements
 
 - **Asterisk 18+** built with `app_audiosocket` / `res_audiosocket`.
-- **Python 3.10+** (or just Docker).
+- **Python 3.10 or 3.11** for now (or just Docker, which ships 3.11). The package depends on `piper-tts==1.2.0` for local TTS, and its `piper-phonemize` dependency has no wheels for Python 3.12 or later, so `pip install` fails there, even if your personas only use ElevenLabs. This goes away when the Piper pin moves.
 - API keys for your chosen providers. Piper TTS is fully local (no key, no cloud).
 
 ## Configuration
