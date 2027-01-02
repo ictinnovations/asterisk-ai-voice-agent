@@ -22,7 +22,7 @@ On FreeSWITCH the caller's audio comes in over mod_audio_stream and the replies 
 ## What you get
 
 - **Asterisk or FreeSWITCH.** AudioSocket or `chan_websocket` on Asterisk, mod_audio_stream plus the event socket on FreeSWITCH 1.10. One sidecar can serve both at once.
-- **Speech in** via OpenAI Whisper, ElevenLabs Scribe, or 60db, with WebRTC VAD deciding when you've stopped talking.
+- **Speech in** via OpenAI Whisper, OpenAI realtime transcription (streaming), ElevenLabs Scribe, or 60db, with WebRTC VAD deciding when you've stopped talking.
 - **The brain** is Anthropic Claude, streamed token-by-token so the agent starts replying before the whole answer is ready. Swapping in another LLM means implementing one small module interface, documented in [PORTING.md](./PORTING.md).
 - **Speech out** via [Piper](https://github.com/rhasspy/piper), which runs locally and costs nothing, or ElevenLabs if you want their voices. Either way it's resampled to the 8 kHz slin that Asterisk expects.
 - **Barge-in.** Start talking and the agent shuts up, like a real conversation.
@@ -203,6 +203,32 @@ transcript. Successful empty transcripts do not trigger fallback. No automatic
 60db retries are made. Requests use a 15-second HTTP timeout (5 seconds to
 connect); transcript responses are limited to 1 MiB. A missing 60db key prevents
 that persona's pipeline from starting.
+
+### OpenAI realtime transcription
+
+The buffered providers wait for the caller to stop, then upload the utterance
+and wait for the transcript. `openai_realtime` streams the utterance to OpenAI's
+[realtime transcription](https://platform.openai.com/docs/guides/realtime-transcription)
+while the caller is still talking, so at end of speech only a commit is left.
+It uses the same `providers.openai.api_key` as Whisper.
+
+```yaml
+stt_provider: openai_realtime
+stt_model: gpt-4o-transcribe        # or gpt-4o-mini-transcribe; anything else uses gpt-4o-transcribe
+stt_language: en
+```
+
+Our VAD still decides when an utterance starts and ends, so lookback,
+`silence_timeout_ms` and barge-in behave as with the other providers, and the
+service's own turn detection is off. Audio goes out only while an utterance is
+open, as 8 kHz G.711 mu-law in 100 ms chunks (no resampling). If the session
+cannot connect, drops, fails the item, or does not answer a commit within 2 s,
+Whisper transcribes the same audio; a refused key switches the call to Whisper.
+
+On a FreeSWITCH loopback call (Sonnet 4.6, Piper), the time from the caller
+stopping to the transcript was 1.6-2.0 s against 2.1-3.2 s for Whisper, and
+caller stops to agent heard 2.8-3.6 s against 3.8-4.6 s. Both got all 101 words
+of a 10-sentence 8 kHz test right.
 
 ## Latency and network tuning
 

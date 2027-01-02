@@ -10,7 +10,7 @@ demo:
     Never invent facts. If you cannot help, offer to transfer to a human.
   llm_provider: anthropic
   llm_model: claude-opus-5-5
-  stt_provider: openai            # openai | elevenlabs | sixtydb (or 60db)
+  stt_provider: openai            # openai | openai_realtime | elevenlabs | sixtydb (or 60db)
   stt_model: whisper-1            # ignored by sixtydb (service selects its model)
   stt_language: en
   tts_provider: piper             # piper (local) | elevenlabs (cloud)
