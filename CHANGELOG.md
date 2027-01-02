@@ -26,6 +26,10 @@ Notable changes to this project. Format follows
 - `tests/test_freeswitch_transport.py`, against a fake FreeSWITCH that reads
   the pipe in real time.
 
+### Changed
+- Default LLM is now `claude-opus-5-5` (was `claude-sonnet-4-6`), used whenever a
+  persona doesn't set `llm_model`. Set `llm_model` per persona to pick another model.
+
 ## [0.1.6] - 2026-09-05
 
 ### Fixed

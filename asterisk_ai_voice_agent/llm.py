@@ -61,7 +61,7 @@ class LLM:
                  tools_enabled: Optional[List[str]] = None,
                  api_key: Optional[str] = None):
         self.provider      = provider
-        self.model         = model or "claude-sonnet-4-6"
+        self.model         = model or "claude-opus-5-5"
         self.temperature   = float(temperature) if temperature is not None else 0.4
         self.system_prompt = system_prompt or ""
         self.tool_specs    = tool_specs or {}

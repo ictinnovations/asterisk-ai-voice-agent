@@ -9,7 +9,7 @@ demo:
     Speak naturally and keep answers short — this is a phone call, not chat.
     Never invent facts. If you cannot help, offer to transfer to a human.
   llm_provider: anthropic
-  llm_model: claude-sonnet-4-6
+  llm_model: claude-opus-5-5
   llm_temperature: 0.4
   stt_provider: openai            # openai | elevenlabs | sixtydb (or 60db)
   stt_model: whisper-1            # ignored by sixtydb (service selects its model)
@@ -28,7 +28,7 @@ support:
     language, one question at a time. Offer to transfer to a human agent
     (tool: transfer, target "queue:support") if the caller asks or is stuck.
   llm_provider: anthropic
-  llm_model: claude-sonnet-4-6
+  llm_model: claude-opus-5-5
   llm_temperature: 0.3
   stt_provider: openai
   stt_language: en
