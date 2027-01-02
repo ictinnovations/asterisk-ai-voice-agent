@@ -3,7 +3,14 @@
 Notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.1.7] - 2027-01-02
+
+**FreeSWITCH support.** The agent now runs on FreeSWITCH 1.10 as well as
+Asterisk. It was tested on a real call with Whisper, Claude Sonnet 4.6 and Piper:
+the FreeSWITCH side added 0.18-0.20 s per turn, and the agent went quiet 0.60 s
+after the caller started talking over it. This release also fixes every LLM turn
+failing on a fresh install or on Opus 5.5 (see Fixed), and the default model for
+personas that do not set `llm_model` is now `claude-opus-5-5` (see Changed).
 
 ### Added
 - FreeSWITCH transport (`asterisk_ai_voice_agent/freeswitch.py`). Caller audio
@@ -17,18 +24,54 @@ Notable changes to this project. Format follows
   1 ms of the last frame and cut playback 17 ms after an interrupt. Finish time
   runs from PLAYBACK_START and excludes the two flush frames; writes are
   non-blocking, a synthesis stall is filled with silence so FreeSWITCH never
-  reads an empty pipe, and hangup or PLAYBACK_STOP ends the turn. Enabled with `listen.freeswitch_port` and a
-  `freeswitch:` section; dialplan and Lua example in `freeswitch/`.
+  reads an empty pipe, and hangup or PLAYBACK_STOP ends the turn. Enabled with
+  `listen.freeswitch_port` and a `freeswitch:` section; dialplan and Lua
+  example in `freeswitch/`, setup guide in `freeswitch/README.md`.
+- Measured end to end on FreeSWITCH 1.10.12 with Whisper, Claude Sonnet 4.6 and
+  Piper, over a loopback call recorded on the caller's side: the caller
+  stopping to the agent being heard took 3.55-4.60 s per turn, of which the
+  transport was 0.18-0.20 s, speech detection plus the Whisper upload 2.5-3.75 s,
+  and Claude's first sentence plus Piper 0.66-1.31 s. Barge-in: the agent went
+  quiet 0.60 s after the caller started speaking (VAD ~0.6 s, `uuid_break` and
+  PLAYBACK_STOP within 40 ms of it).
 - `Transport.call_context()`. A transport that can ask the media server about
   the call supplies the persona itself; FreeSWITCH reads `ai_persona` and the
   caller ID from the channel, so those calls need no `/register`. AudioSocket
   and chan_websocket are unchanged and still require it.
 - `tests/test_freeswitch_transport.py`, against a fake FreeSWITCH that reads
   the pipe in real time.
+- `tests/test_llm_sdk.py` runs `LLM.stream_reply()` through the installed
+  Anthropic SDK with only the HTTP transport mocked, for a text turn and a
+  tool_use turn, so an argument the SDK no longer accepts or a stream event it
+  no longer produces fails CI. The existing LLM tests fake the client, which is
+  how the `temperature` removal went unnoticed.
+
+### Fixed
+- Every LLM turn failed, so the caller heard only the apology line. `llm.py`
+  sent `temperature` on every turn: anthropic 1.0.0 removed it from
+  `messages.stream()` and `create()`, so a fresh pip or Docker install (2.25.0
+  today) raised "unexpected keyword argument 'temperature'", and the API refuses
+  it for `claude-opus-5-5` with 400 "temperature is deprecated for this model",
+  so the new default model failed on any SDK. `temperature` is no longer sent,
+  and the requirement is `anthropic>=0.40,<3` (tested on 0.125.0, 1.0.0 and
+  2.25.0; #14 had briefly pinned it below 1).
 
 ### Changed
 - Default LLM is now `claude-opus-5-5` (was `claude-sonnet-4-6`), used whenever a
   persona doesn't set `llm_model`. Set `llm_model` per persona to pick another model.
+  On the same loopback call, Opus 5.5 took 1.48-4.12 s to its first sentence
+  (including Piper) against 0.66-1.80 s for Sonnet 4.6, so set
+  `llm_model: claude-sonnet-4-6` on a persona where reply speed matters more.
+- `llm_temperature` is accepted and ignored with a log line, since no current
+  model or SDK takes it, and `LLM(...)` keeps its `temperature` argument, so
+  existing personas and callers need no change. The example personas no longer
+  set it.
+- Python 3.10 or 3.11 is required for now. `piper-tts==1.2.0` depends on
+  `piper-phonemize` 1.1.x, which has no wheels for 3.12 or later, so
+  `pip install` fails there whichever TTS a persona uses. The 3.12 classifier
+  is dropped until the Piper pin moves. The Docker image ships 3.11 and is
+  unaffected.
+- README: FreeSWITCH in the intro, feature list and requirements.
 
 ## [0.1.6] - 2026-09-05
 
@@ -303,5 +346,6 @@ from the platform (multi-tenancy, billing, internal REST), and made config-drive
 - TTS/STT/LLM providers beyond those listed require implementing the module
   interface (see PORTING.md).
 
+[0.1.7]: https://github.com/ictinnovations/asterisk-ai-voice-agent/releases/tag/v0.1.7
 [0.1.2]: https://github.com/ictinnovations/asterisk-ai-voice-agent/releases/tag/v0.1.2
 [0.1.0]: https://github.com/ictinnovations/asterisk-ai-voice-agent/releases/tag/v0.1.0
