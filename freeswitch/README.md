@@ -64,6 +64,16 @@ Queuing a file per sentence does not work: FreeSWITCH 1.10.12 leaves a 100 ms ga
 | Pipe named `.PCMU` | | repeated 240 ms gaps | |
 | **Pipe named `.L16` (mod_native_file, what the agent uses)** | **~0.14 s** | **none while audio arrives** | **~50 ms** (`uuid_break all`) |
 
+The transport itself, on the same FreeSWITCH 1.10.12 over a loopback call, with mod_audio_stream public 1.2.0 and a 1 kHz tone standing in for speech synthesis (recorded on the far leg):
+
+| Turn | Playback start after broadcast | Heard | `play()` returned |
+|---|---|---|---|
+| 2.0 s of audio | 0.105 s | 2.00 s, no gap | at the last frame (+1 ms) |
+| 1.0 s, a 2.5 s synthesis stall, 1.0 s | 0.094 s | 1.00 s, 1.48 s silence (the stall less what was buffered), 1.00 s | at the last frame (+1 ms) |
+| 5.0 s, interrupted after 1.5 s | 0.103 s | 1.40 s, cut 17 ms after the interrupt | 19 ms after the interrupt |
+
+Caller audio kept flowing through the stall (worst gap between frames 22 ms), so FreeSWITCH never waited on the pipe. All 561 inbound messages were 320 bytes.
+
 What the transport does with that:
 
 - Every turn gets a new pipe. After a barge-in the old one still holds unread audio, and reusing it would play the end of the interrupted answer.
