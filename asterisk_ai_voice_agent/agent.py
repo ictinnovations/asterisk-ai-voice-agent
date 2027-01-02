@@ -382,7 +382,7 @@ class Call:
         self.llm = LLM(
             provider=self.persona.get("llm_provider", "anthropic"),
             model=self.persona.get("llm_model", "claude-opus-5-5"),
-            temperature=self.persona.get("llm_temperature", 0.4),
+            temperature=self.persona.get("llm_temperature"),
             system_prompt=self.persona.get("system_prompt", ""),
             tool_specs=TOOL_SPECS,
             tools_enabled=self.persona.get("tools_enabled", []),

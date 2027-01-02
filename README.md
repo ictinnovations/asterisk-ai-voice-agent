@@ -152,7 +152,6 @@ demo:
     Keep answers short and natural for speech. Never invent facts.
   llm_provider: anthropic
   llm_model: claude-opus-5-5
-  llm_temperature: 0.4
   stt_provider: openai         # Whisper
   stt_language: en
   tts_provider: piper          # or elevenlabs

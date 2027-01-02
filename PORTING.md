@@ -31,7 +31,7 @@ partial results. Configure `providers.sixtydb.api_key` and select
 
 ### `llm.LLM`
 ```python
-LLM(provider, model, temperature, system_prompt,
+LLM(provider, model, temperature, system_prompt,   # temperature is accepted but ignored
     tool_specs=None, tools_enabled=None, api_key=None)
   async def start(self) -> None
   async def add_user(self, text: str) -> None
