@@ -22,7 +22,7 @@ On FreeSWITCH the caller's audio comes in over mod_audio_stream and the replies 
 ## What you get
 
 - **Asterisk or FreeSWITCH.** AudioSocket or `chan_websocket` on Asterisk, mod_audio_stream plus the event socket on FreeSWITCH 1.10. One sidecar can serve both at once.
-- **Speech in** via OpenAI Whisper, ElevenLabs Scribe, or 60db, with WebRTC VAD deciding when you've stopped talking.
+- **Speech in** via OpenAI Whisper, ElevenLabs Scribe (batch, or realtime streaming), or 60db, with WebRTC VAD deciding when you've stopped talking.
 - **The brain** is Anthropic Claude, streamed token-by-token so the agent starts replying before the whole answer is ready. Swapping in another LLM means implementing one small module interface, documented in [PORTING.md](./PORTING.md).
 - **Speech out** via [Piper](https://github.com/rhasspy/piper), which runs locally and costs nothing, or ElevenLabs if you want their voices. Either way it's resampled to the 8 kHz slin that Asterisk expects.
 - **Barge-in.** Start talking and the agent shuts up, like a real conversation.
@@ -178,6 +178,28 @@ demo:
 | `providers` | API keys for anthropic / openai / elevenlabs / sixtydb; Piper voice dir. |
 | `tools.webhook_url` | Where `tool_use` calls and transcripts are POSTed. Omit to disable tools. |
 | `limits.max_concurrent_calls` | Concurrency cap (each call ~150 MB during synthesis). |
+
+### ElevenLabs realtime transcription
+
+The default providers wait for the caller to stop, then upload the utterance and
+wait for the transcript. With Whisper that upload and transcription took 2.0-3.2 s
+on a real call. `elevenlabs_realtime` streams the utterance to
+[Scribe v2 Realtime](https://elevenlabs.io/docs/capabilities/speech-to-text)
+while the caller is still talking, so at end of speech only a commit is left.
+
+```yaml
+stt_provider: elevenlabs_realtime   # needs providers.elevenlabs.api_key
+stt_language: en
+silence_timeout_ms: 550             # end-of-speech wait; unchanged by default
+```
+
+Our VAD still decides when an utterance starts and ends, so lookback, the
+silence timeout and barge-in behave as with the other providers. Audio goes
+out only while an utterance is open, as 8 kHz PCM in 100 ms chunks. If the
+session cannot connect, drops, or does not answer a commit within 2 s, Whisper
+transcribes the same audio (so keep `providers.openai.api_key` set); a refused
+key switches the call to Whisper. As with any cloud STT, this sends your
+callers' audio to ElevenLabs.
 
 ### 60db transcription
 
