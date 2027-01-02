@@ -3,6 +3,23 @@
 Notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- OpenAI realtime transcription as an STT provider (`stt_provider: openai_realtime`,
+  `asterisk_ai_voice_agent/stt_realtime.py`). Caller audio streams over a WebSocket
+  while the caller talks, as 8 kHz G.711 mu-law in 100 ms chunks; our VAD still ends
+  the utterance and sends a manual commit, with the service's own turn detection
+  off. It uses `providers.openai.api_key` and `gpt-4o-transcribe` (or
+  `gpt-4o-mini-transcribe`). Whisper REST transcribes the same audio if the session
+  is down, fails the item, refuses the commit or takes over 2 s; a refused key
+  switches the call to Whisper. Whisper stays the default. On a FreeSWITCH loopback
+  call at 350/400/500 ms silence, caller stops to transcript was 1.6-2.0 s (Whisper
+  2.1-3.2 s) and caller stops to agent heard 2.8-3.6 s (Whisper 3.8-4.6 s); both
+  got all 101 words of a 10-sentence 8 kHz test right.
+- `tests/test_realtime_stt.py`: fake OpenAI realtime server; streaming, ordering,
+  item-id matching, fallbacks and reconnect.
+
 ## [0.1.7] - 2027-01-02
 
 **FreeSWITCH support.** The agent now runs on FreeSWITCH 1.10 as well as
@@ -346,6 +363,7 @@ from the platform (multi-tenancy, billing, internal REST), and made config-drive
 - TTS/STT/LLM providers beyond those listed require implementing the module
   interface (see PORTING.md).
 
+[Unreleased]: https://github.com/ictinnovations/asterisk-ai-voice-agent/compare/v0.1.7...HEAD
 [0.1.7]: https://github.com/ictinnovations/asterisk-ai-voice-agent/releases/tag/v0.1.7
 [0.1.2]: https://github.com/ictinnovations/asterisk-ai-voice-agent/releases/tag/v0.1.2
 [0.1.0]: https://github.com/ictinnovations/asterisk-ai-voice-agent/releases/tag/v0.1.0
